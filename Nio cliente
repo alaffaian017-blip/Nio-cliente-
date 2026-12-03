@@ -1,0 +1,261 @@
+MODULES.stream
+package com.nio.client.modules;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class ModuleManager {
+
+    private static final List<Module> MODULES = new ArrayList<>();
+
+    static {
+        register("FullBright", "Render");
+        register("Coordinates", "Render");
+        register("ArmorHUD", "Render");
+        register("FPS", "Render");
+        register("CPS", "Render");
+        register("StorageESP", "Render");
+
+        register("Sprint", "Movement");
+        register("AutoWalk", "Movement");
+
+        register("AutoTotem", "Player");
+        register("AutoArmor", "Player");
+        register("InventoryMove", "Player");
+
+        register("Notifications", "Misc");
+        register("AutoScreenshot", "Misc");
+    }
+
+    private static void register(String name, String category) {
+        MODULES.add(new Module(name, category));
+    }
+
+    public static List<Module> getModules() {
+        return MODULES;
+    }
+
+    public static List<Module> getModules(String category) {
+        return MODULES.stream()
+            .filter(m -> m.getCategory().equalsIgnoreCase(category))
+            .toList();
+    }
+
+    public static Module getModule(String name) {
+        return MODULES.stream()
+            .filter(m -> m.getName().equalsIgnoreCase(name))
+            .findFirst()
+            .orElse(null);
+    }
+}
+properties.storenioclient.properties
+package com.nio.client.config;
+
+import com.nio.client.modules.Module;
+import com.nio.client.modules.ModuleManager;
+
+import net.fabricmc.loader.api.FabricLoader;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.util.Properties;
+
+public class ConfigManager {
+
+    private static final File FILE = FabricLoader.getInstance()
+        .getConfigDir()
+        .resolve("nioclient.properties")
+        .toFile();
+
+    public static void save() {
+        Properties properties = new Properties();
+
+        for (Module module : ModuleManager.getModules()) {
+            properties.setProperty(
+                module.getName(),
+                String.valueOf(module.isEnabled())
+            );
+        }
+
+        try (FileOutputStream out = new FileOutputStream(FILE)) {
+            properties.store(out, "NIO CLIENT");
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    public static void load() {
+        if (!FILE.exists()) return;
+
+        Properties properties = new Properties();
+
+        try (FileInputStream in = new FileInputStream(FILE)) {
+            properties.load(in);
+
+            for (Module module : ModuleManager.getModules()) {
+                boolean enabled = Boolean.parseBoolean(
+                    properties.getProperty(
+                        module.getName(), "false"
+                    )
+                );
+
+                if (enabled != module.isEnabled()) {
+                    module.toggle();
+                }
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+}
+
+package com.nio.client.gui;
+
+import com.nio.client.modules.Module;
+import com.nio.client.modules.ModuleManager;
+import com.nio.client.config.ConfigManager;
+
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+public class ClickGui extends Screen {
+
+    private static final int RED = 0xFFFF2020;
+    private static final int DARK = 0xFF101010;
+    private static final int PANEL = 0xFF1B1B1B;
+    private static final int WHITE = 0xFFFFFFFF;
+
+    private final String[] categories = {
+        "Combat", "Movement", "Render", "Player", "Misc"
+    };
+
+    private String selected = "Render";
+
+    public ClickGui() {
+        super(Component.literal("NIO CLIENT"));
+    }
+
+    @Override
+    public void render(
+        GuiGraphics g,
+        int mouseX,
+        int mouseY,
+        float delta
+    ) {
+        g.fill(0, 0, width, height, 0x99000000);
+
+        int x = (width - 420) / 2;
+        int y = (height - 300) / 2;
+
+        g.fill(x, y, x + 420, y + 300, DARK);
+        g.fill(x, y, x + 420, y + 3, RED);
+
+        g.drawCenteredString(
+            font, "NIO CLIENT", width / 2, y + 15, RED
+        );
+
+        g.drawCenteredString(
+            font, "VERSION 1.0.0", width / 2, y + 30, WHITE
+        );
+
+        for (int i = 0; i < categories.length; i++) {
+            int cy = y + 55 + i * 43;
+
+            g.fill(
+                x + 10, cy, x + 115, cy + 34,
+                selected.equals(categories[i]) ? RED : PANEL
+            );
+
+            g.drawCenteredString(
+                font, categories[i],
+                x + 62, cy + 12, WHITE
+            );
+        }
+
+        int index = 0;
+
+        for (Module module : ModuleManager.getModules(selected)) {
+            int mx = x + 135;
+            int my = y + 55 + index * 35;
+
+            g.fill(mx, my, mx + 270, my + 28, PANEL);
+
+            g.drawString(
+                font, module.getName(),
+                mx + 8, my + 9, WHITE
+            );
+
+            g.drawString(
+                font,
+                module.isEnabled() ? "ON" : "OFF",
+                mx + 235, my + 9,
+                module.isEnabled() ? RED : WHITE
+            );
+
+            index++;
+        }
+
+        g.drawString(
+            font, "RIGHT SHIFT - CLOSE",
+            x + 15, y + 280, RED
+        );
+
+        super.render(g, mouseX, mouseY, delta);
+    }
+
+    @Override
+    public boolean mouseClicked(
+        double mouseX,
+        double mouseY,
+        int button
+    ) {
+        if (button == 0) {
+            int x = (width - 420) / 2;
+            int y = (height - 300) / 2;
+
+            for (int i = 0; i < categories.length; i++) {
+                int cy = y + 55 + i * 43;
+
+                if (mouseX >= x + 10 && mouseX <= x + 115
+                    && mouseY >= cy && mouseY <= cy + 34) {
+                    selected = categories[i];
+                    return true;
+                }
+            }
+
+            int index = 0;
+
+            for (Module module : ModuleManager.getModules(selected)) {
+                int mx = x + 135;
+                int my = y + 55 + index * 35;
+
+                if (mouseX >= mx && mouseX <= mx + 270
+                    && mouseY >= my && mouseY <= my + 28) {
+                    module.toggle();
+                    ConfigManager.save();
+                    return true;
+                }
+
+                index++;
+            }
+        }
+
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public void renderBackground(
+        GuiGraphics g,
+        int mouseX,
+        int mouseY,
+        float delta
+    ) {}
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+}
+gradlew.batgradlew.bat buildbuild/libs/nio-client-1.0.0.jar
